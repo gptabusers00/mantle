@@ -1,0 +1,42 @@
+{
+  "summary": "`AccessBroken` is a guided tour through how NOT to do access control. Three of seven findings are critical: an unprotected `setRate`, a `tx.origin`-gated token rescue, and a fully-attacker-controlled `delegatecall`. `transferOwnership` is single-step (no accept), and there's still a `selfdestruct` that's about to change semantics under EIP-6780. Replace ad-hoc checks with OpenZeppelin's `Ownable2Step` and burn the delegatecall path.",
+  "llm_used": true,
+  "findings": [
+    {
+      "id": "SEC-006",
+      "llm_explanation": "`execute(target, data)` performs a delegatecall against an arbitrary address with arbitrary calldata. Even gated by `onlyOwner` this is a single-key-compromise loss of all storage including the `owner` slot. If the owner is ever phished, the attacker calls `execute(rogue, data)` where `data` rewrites slot 0.",
+      "llm_exploit_scenario": "Attacker deploys `Rogue { fallback() external payable { assembly { sstore(0, caller()) } } }`. They convince the owner to call `execute(rogue, '')`. Slot 0 now contains the attacker's address — they become the owner and drain the contract.",
+      "llm_fix_snippet": "// Remove the generic execute entirely. If you must keep upgradeability,\n// use a UUPS/Transparent proxy with an immutable allow-list of implementations.\nmapping(address => bool) public allowedImpl;\nfunction execute(address target, bytes calldata data) external onlyOwner returns (bytes memory) {\n    require(allowedImpl[target], \"impl not allowed\");\n    (bool ok, bytes memory ret) = target.delegatecall(data);\n    require(ok);\n    return ret;\n}"
+    },
+    {
+      "id": "SEC-005",
+      "llm_explanation": "`setRate` and `rescue` (when its tx.origin check is bypassed) change state but are not protected by `onlyOwner`. Anyone can set the rate; through the tx.origin trick, anyone the owner has previously interacted with can drain tokens.",
+      "llm_exploit_scenario": "MEV bot watches mempool, calls `setRate(0)` to break downstream price math, then arbitrages against the now-broken oracle.",
+      "llm_fix_snippet": "function setRate(uint256 newRate) external onlyOwner {\n    rate = newRate;\n}\n\nfunction rescue(uint256 amount) external onlyOwner {\n    token.transfer(msg.sender, amount);\n}"
+    },
+    {
+      "id": "SEC-001",
+      "llm_explanation": "`rescue` uses `tx.origin` instead of `msg.sender`. Any contract the owner later touches can callback into `rescue` and drain tokens — the modifier sees the owner as `tx.origin` and approves.",
+      "llm_exploit_scenario": "Owner clicks 'claim airdrop' on a malicious dApp. That dApp's contract calls `rescue(token.balanceOf(victimContract))`. tx.origin == owner → drains funds.",
+      "llm_fix_snippet": "require(msg.sender == owner, \"not owner\");"
+    },
+    {
+      "id": "SEC-007",
+      "llm_explanation": "`selfdestruct` semantics changed under EIP-6780: in most cases the contract is no longer actually destroyed — only its balance moves. Any reachable selfdestruct in a contract holding user funds is a tail risk you don't want.",
+      "llm_exploit_scenario": "Operational mistake: the owner address is rotated to a contract that triggers `kill()` via delegatecall. The contract is rendered unusable while user balances remain stuck.",
+      "llm_fix_snippet": "// Remove kill() entirely; add a paused flag if you need an emergency stop.\nbool public paused;\nmodifier whenNotPaused() { require(!paused, \"paused\"); _; }\nfunction pause() external onlyOwner { paused = true; }"
+    },
+    {
+      "id": "SEC-009",
+      "llm_explanation": "A single-step `transferOwnership` permanently bricks the contract if the new owner address is wrong by one hex character. Use a two-step pattern so the proposed owner has to prove they control the destination address.",
+      "llm_exploit_scenario": "Owner pastes a typo. The new owner is an EOA nobody controls. All onlyOwner functions are now permanently locked.",
+      "llm_fix_snippet": "// Use OpenZeppelin Ownable2Step:\nimport \"@openzeppelin/contracts/access/Ownable2Step.sol\";\ncontract AccessBroken is Ownable2Step { ... }"
+    },
+    {
+      "id": "GAS-001",
+      "llm_explanation": "The `delegatecall failed` revert string lives in bytecode. A custom error is cheaper to deploy and to revert with.",
+      "llm_exploit_scenario": "N/A",
+      "llm_fix_snippet": "error DelegatecallFailed();\nif (!ok) revert DelegatecallFailed();"
+    }
+  ]
+}

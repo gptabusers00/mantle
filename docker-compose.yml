@@ -1,0 +1,20 @@
+services:
+  mantleaudit:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: mantleaudit:latest
+    container_name: mantleaudit
+    environment:
+      # Demo mode by default — no keys required. Override at runtime to go live.
+      MANTLEAUDIT_MODE: ${MANTLEAUDIT_MODE:-demo}
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-claude-opus-4-7}
+      MANTLESCAN_API_BASE: ${MANTLESCAN_API_BASE:-https://api.mantlescan.xyz/api}
+      MANTLESCAN_API_KEY: ${MANTLESCAN_API_KEY:-}
+      HOST: 0.0.0.0
+      PORT: 8000
+    ports:
+      - "8000:8000"
+    restart: unless-stopped

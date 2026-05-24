@@ -1,0 +1,42 @@
+{
+  "summary": "`MantleStaking` is the most Mantle-specific sample. It was clearly drafted with Ethereum-mainnet defaults — hard-coded mainnet WETH and stETH addresses (which point to nothing on Mantle chain 5000), block-count reward math that assumes ~12s Ethereum cadence, and a hard-coded `gas: 30000` forward to recipients that may be too tight under Mantle's opcode pricing. On top of that, `unstake` is a classic reentrancy: the transfer fires before the balance is decremented. Fix the Mantle-portability issues first; they are the kind of bug that ships to production and only surfaces when the first user tries to deposit on the wrong chain.",
+  "llm_used": true,
+  "findings": [
+    {
+      "id": "MNT-001",
+      "llm_explanation": "Hard-coding `0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2` (mainnet WETH) and `0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84` (mainnet stETH) into a contract you intend to deploy on Mantle (chain 5000) is a portability bug at best and a security bug at worst. On Mantle those addresses do not host the assets you think they do.",
+      "llm_exploit_scenario": "First user deposits expecting to interact with WETH; the call either reverts (best case) or interacts with whatever non-WETH contract happens to live at that address on Mantle. If that address holds an attacker-controlled contract, deposits go to them.",
+      "llm_fix_snippet": "// Pass token addresses via the constructor; never hard-code them.\nIERC20 public immutable wmnt; // Mantle native wrapped MNT\nIERC20 public immutable mEth; // Mantle staked ETH\n\nconstructor(IERC20 _wmnt, IERC20 _mEth) {\n    wmnt = _wmnt;\n    mEth = _mEth;\n}"
+    },
+    {
+      "id": "SEC-005",
+      "llm_explanation": "`unstake` updates `stakedBalance` AFTER the external transfer — but the transfer goes to `msg.sender`, an attacker-controlled address. Combined with no access control beyond the implicit balance check, this is a textbook reentrancy.",
+      "llm_exploit_scenario": "Attacker deposits, then calls `unstake` from a contract whose ERC20 `transfer` callback re-enters `unstake` before `stakedBalance` is decremented. They withdraw their full balance N times.",
+      "llm_fix_snippet": "function unstake(uint256 amount) external nonReentrant {\n    require(stakedBalance[msg.sender] >= amount, \"insufficient stake\");\n    stakedBalance[msg.sender] -= amount;\n    totalStaked -= amount;\n    stakingToken.transfer(msg.sender, amount);\n}"
+    },
+    {
+      "id": "MNT-002",
+      "llm_explanation": "`rewardsAfterBlocks` computes payouts from `block.number - startBlock`, comment-documented as 'assumes ~12s blocks'. Mantle's block cadence is much faster and not strictly constant — using block counts here overpays rewards on Mantle by an order of magnitude or more.",
+      "llm_exploit_scenario": "Honest user deposits and waits a day. On Ethereum that's ~7200 blocks; on Mantle the same wall-clock day yields tens of thousands of blocks. The contract pays out tens of thousands of tokens of reward instead of the intended ~7200.",
+      "llm_fix_snippet": "function rewardsAfterSeconds(uint256 startTime) external view returns (uint256) {\n    uint256 elapsed = block.timestamp - startTime; // seconds\n    return (elapsed * REWARD_PER_SECOND);\n}"
+    },
+    {
+      "id": "SEC-003",
+      "llm_explanation": "`withdrawRewards` uses `to.call{value, gas:30000}('')`. The return value is captured but the hard-coded gas limit interacts badly with Mantle's opcode pricing — contracts that need a touch more gas for their fallback revert. Externalizing the gas limit (or removing it) makes the call robust across chains.",
+      "llm_exploit_scenario": "Recipient is a multisig with a non-trivial `receive` (e.g. Safe with guards). 30,000 gas isn't enough; the call fails; rewards never reach the multisig.",
+      "llm_fix_snippet": "(bool ok, ) = to.call{value: amount}(\"\");\nrequire(ok, \"transfer failed\");\n// or, better, forward via a typed interface."
+    },
+    {
+      "id": "GAS-001",
+      "llm_explanation": "Long require strings cost bytecode and runtime gas. Replace with a custom error.",
+      "llm_exploit_scenario": "N/A",
+      "llm_fix_snippet": "error InsufficientStake();\nif (stakedBalance[msg.sender] < amount) revert InsufficientStake();"
+    },
+    {
+      "id": "GAS-008",
+      "llm_explanation": "Reorder state variables so that `address owner` and the booleans sit together — saves one cold SSTORE/SLOAD on the contract's lifetime cold path.",
+      "llm_exploit_scenario": "N/A",
+      "llm_fix_snippet": "// Group small types adjacent:\nIERC20 public stakingToken;\nuint256 public totalStaked;\naddress public owner;\n// Followed by mappings (storage slots irrelevant to packing)."
+    }
+  ]
+}

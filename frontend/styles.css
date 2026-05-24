@@ -1,0 +1,60 @@
+/* MantleAudit styles — light layer on top of Tailwind utilities. */
+
+.tab-btn {
+  color: #9ca3af;
+  background: #11151c;
+  transition: all .15s ease;
+}
+.tab-btn:hover {
+  color: #e5e7eb;
+  border-color: #2bb88e;
+}
+.tab-btn.active {
+  color: #0a0d12;
+  background: #42d4a8;
+  border-color: #42d4a8;
+}
+
+.severity-Critical { background:#3a0e15; color:#ff6b81; border:1px solid #5a1620; }
+.severity-High     { background:#3a210e; color:#ffae53; border:1px solid #5a3216; }
+.severity-Medium   { background:#3a330e; color:#ffd84d; border:1px solid #5a4d16; }
+.severity-Low      { background:#163a3a; color:#5eead4; border:1px solid #1f5a5a; }
+.severity-Informational { background:#1c2129; color:#9ca3af; border:1px solid #2a313a; }
+.severity-Gas      { background:#0e3a26; color:#42d4a8; border:1px solid #155a3a; }
+
+.category-security { color:#ffae53; }
+.category-gas      { color:#42d4a8; }
+.category-mantle   { color:#7aa2ff; }
+
+.code-block {
+  background: #06080b;
+  border: 1px solid #1c2129;
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+  white-space: pre;
+  overflow-x: auto;
+  color: #c7d0db;
+  line-height: 1.6;
+}
+
+.finding-card details summary {
+  cursor: pointer;
+  list-style: none;
+}
+.finding-card details summary::-webkit-details-marker { display:none; }
+.finding-card details[open] summary .chev { transform: rotate(90deg); }
+.chev { transition: transform .15s ease; display:inline-block; }
+
+.spinner {
+  border: 2px solid #1c2129;
+  border-top-color: #42d4a8;
+  border-radius: 50%;
+  width: 14px;
+  height: 14px;
+  animation: spin .8s linear infinite;
+  display: inline-block;
+  vertical-align: middle;
+}
+@keyframes spin { to { transform: rotate(360deg); } }

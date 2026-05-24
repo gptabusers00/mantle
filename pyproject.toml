@@ -1,0 +1,14 @@
+[project]
+name = "mantleaudit"
+version = "0.1.0"
+description = "AI-assisted smart-contract auditor and gas optimizer, specialized for the Mantle L2."
+readme = "README.md"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Some dev machines have a globally-installed `web3` whose `pytest_ethereum`
+# entry point is broken. Skip its plugin loading without affecting unrelated
+# plugins.
+addopts = "-p no:ethereum -p no:pytest_ethereum"
+pythonpath = ["."]

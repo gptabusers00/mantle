@@ -1,0 +1,54 @@
+{
+  "summary": "`GasGuzzler` is functionally correct but every function leaves real MNT on the table. The biggest single fix is reordering state variables to pack the two `bool`s with `totalSupply` into adjacent slots (~2,100 gas saved on the cold path). The combination of unchecked-counter, `calldata` parameters, custom errors, and pulling the per-iteration `totalSupply` write out of the airdrop loop adds up to noticeable savings on a hot contract. On Mantle's L2 pricing these aren't huge per call — they are huge per million calls.",
+  "llm_used": true,
+  "findings": [
+    {
+      "id": "GAS-008",
+      "llm_explanation": "Solidity packs adjacent state variables into 32-byte storage slots when they fit. `bool paused; uint256 totalSupply; bool initialized;` leaves `paused` and `initialized` in their own slots because `totalSupply` separates them. Reordering pulls both bools together and saves a full SSTORE/SLOAD on the cold path.",
+      "llm_exploit_scenario": "N/A",
+      "llm_fix_snippet": "uint256 public totalSupply;     // slot 0\nuint256 public deploymentTime; // slot 1 (could be immutable)\naddress public admin;          // slot 2 (could be immutable)\nbool public paused;            // slot 3 lower bits\nbool public initialized;       // slot 3 higher bits — packed with paused"
+    },
+    {
+      "id": "GAS-003",
+      "llm_explanation": "Updating `totalSupply` inside the airdrop loop incurs an SSTORE per iteration (~5,000+ gas warm). Track the delta in a local and write to storage once.",
+      "llm_exploit_scenario": "N/A",
+      "llm_fix_snippet": "function airdrop(address[] calldata recipients, uint256 amount) external {\n    uint256 added;\n    for (uint256 i; i < recipients.length; ) {\n        balances[recipients[i]] += amount;\n        added += amount;\n        unchecked { ++i; }\n    }\n    totalSupply += added;\n}"
+    },
+    {
+      "id": "GAS-002",
+      "llm_explanation": "`memory` forces Solidity to copy the array into memory before the function body runs. For external entrypoints `calldata` reads directly from transaction calldata — linear-in-size gas saving.",
+      "llm_exploit_scenario": "N/A",
+      "llm_fix_snippet": "function airdrop(address[] calldata recipients, uint256 amount) external { ... }"
+    },
+    {
+      "id": "GAS-007",
+      "llm_explanation": "`public` functions get a stub that copies calldata into memory before the implementation runs, even when they're never called internally. `external` skips that copy.",
+      "llm_exploit_scenario": "N/A",
+      "llm_fix_snippet": "function airdrop(address[] calldata recipients, uint256 amount) external { ... }"
+    },
+    {
+      "id": "GAS-001",
+      "llm_explanation": "Long revert strings live in deployed bytecode and are emitted in the revert payload at runtime. A custom error encodes as 4 bytes of selector — cheaper to deploy and to revert with.",
+      "llm_exploit_scenario": "N/A",
+      "llm_fix_snippet": "error InsufficientBalance(address account, uint256 needed, uint256 have);\n\nfunction transfer(address to, uint256 amount) external {\n    if (balances[msg.sender] < amount) {\n        revert InsufficientBalance(msg.sender, amount, balances[msg.sender]);\n    }\n    balances[msg.sender] -= amount;\n    balances[to] += amount;\n}"
+    },
+    {
+      "id": "GAS-004",
+      "llm_explanation": "0.8+ inserts overflow checks on every `i++`. With a bounded loop the increment cannot overflow, so wrap it in `unchecked`.",
+      "llm_exploit_scenario": "N/A",
+      "llm_fix_snippet": "for (uint256 i; i < n; ) {\n    // ...\n    unchecked { ++i; }\n}"
+    },
+    {
+      "id": "GAS-005",
+      "llm_explanation": "`if (paused == false)` is equivalent to `if (!paused)` — the explicit comparison adds an EQ opcode and a stack juggle.",
+      "llm_exploit_scenario": "N/A",
+      "llm_fix_snippet": "if (!paused) {\n    paused = true;\n}"
+    },
+    {
+      "id": "GAS-006",
+      "llm_explanation": "Solidity zero-inits all variables. `uint256 zero = 0;` and `uint256 i = 0;` both perform an MSTORE that the EVM already did for free.",
+      "llm_exploit_scenario": "N/A",
+      "llm_fix_snippet": "for (uint256 i; i < n; ) { ... }\n// drop `uint256 zero = 0;` entirely"
+    }
+  ]
+}

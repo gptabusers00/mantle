@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MantleAudit — AI smart-contract auditor for Mantle</title>
+    <meta
+      name="description"
+      content="Paste a Mantle contract address or Solidity source — get a structured security + gas report tuned to the Mantle L2."
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              mantle: {
+                bg: "#0a0d12",
+                panel: "#11151c",
+                line: "#1c2129",
+                accent: "#42d4a8",
+                accentDark: "#2bb88e",
+                text: "#e5e7eb",
+                muted: "#9ca3af",
+              },
+            },
+            fontFamily: {
+              mono: ['"JetBrains Mono"', "ui-monospace", "monospace"],
+            },
+          },
+        },
+      };
+    </script>
+  </head>
+  <body class="bg-mantle-bg text-mantle-text font-sans antialiased min-h-screen">
+    <!-- Header -->
+    <header class="border-b border-mantle-line bg-mantle-bg/80 backdrop-blur sticky top-0 z-10">
+      <div class="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-mantle-accent to-mantle-accentDark grid place-items-center font-bold text-mantle-bg">M</div>
+          <div>
+            <div class="text-lg font-semibold tracking-tight">MantleAudit</div>
+            <div class="text-xs text-mantle-muted">AI auditor + gas optimizer for the Mantle L2</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <span id="mode-pill" class="hidden text-xs px-2 py-1 rounded-full border border-mantle-line text-mantle-muted">mode</span>
+          <a
+            href="https://docs.mantle.xyz"
+            target="_blank"
+            rel="noopener"
+            class="text-xs text-mantle-muted hover:text-mantle-text"
+          >Mantle docs ↗</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto px-6 py-8">
+      <!-- Hero -->
+      <section class="mb-8">
+        <h1 class="text-3xl md:text-4xl font-semibold tracking-tight">
+          Paste a contract. Get a Mantle-aware audit.
+        </h1>
+        <p class="text-mantle-muted mt-2 max-w-3xl">
+          MantleAudit combines a deterministic static analyzer with an LLM
+          reasoning layer. It surfaces classical Solidity bugs, gas wastes
+          priced in MNT at L2 rates, and a third pillar of <em>Mantle-specific</em>
+          checks (hard-coded mainnet addresses, block-time assumptions,
+          EigenDA calldata costs).
+        </p>
+      </section>
+
+      <!-- Input -->
+      <section class="bg-mantle-panel border border-mantle-line rounded-2xl p-6 mb-6">
+        <div class="flex flex-wrap gap-2 mb-4" id="tab-bar">
+          <button data-tab="samples" class="tab-btn active px-3 py-1.5 text-sm rounded-md border border-mantle-line">Samples</button>
+          <button data-tab="paste" class="tab-btn px-3 py-1.5 text-sm rounded-md border border-mantle-line">Paste source</button>
+          <button data-tab="address" class="tab-btn px-3 py-1.5 text-sm rounded-md border border-mantle-line">Mantle address</button>
+        </div>
+
+        <!-- Samples tab -->
+        <div id="tab-samples" class="tab-pane">
+          <div class="text-sm text-mantle-muted mb-3">
+            Bundled vulnerable contracts. Each ships with a pre-computed
+            audit so demo mode works with no API key.
+          </div>
+          <div id="samples-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div class="text-mantle-muted text-sm">Loading samples…</div>
+          </div>
+        </div>
+
+        <!-- Paste tab -->
+        <div id="tab-paste" class="tab-pane hidden">
+          <textarea
+            id="source-input"
+            class="w-full h-64 bg-mantle-bg border border-mantle-line rounded-lg p-3 font-mono text-sm"
+            placeholder="// Paste Solidity source here&#10;pragma solidity ^0.8.20;&#10;contract MyContract {}"></textarea>
+          <button
+            id="analyze-source-btn"
+            class="mt-3 px-4 py-2 rounded-md bg-mantle-accent text-mantle-bg font-medium hover:bg-mantle-accentDark"
+          >Analyze source</button>
+        </div>
+
+        <!-- Address tab -->
+        <div id="tab-address" class="tab-pane hidden">
+          <div class="flex flex-col sm:flex-row gap-3">
+            <input
+              id="address-input"
+              type="text"
+              placeholder="0x... (a verified contract on Mantle)"
+              class="flex-1 bg-mantle-bg border border-mantle-line rounded-lg px-3 py-2 font-mono text-sm"
+            />
+            <select id="network-select" class="bg-mantle-bg border border-mantle-line rounded-lg px-3 py-2 text-sm">
+              <option value="mantle">Mantle mainnet (5000)</option>
+              <option value="mantle-sepolia">Mantle Sepolia (5003)</option>
+            </select>
+            <button
+              id="analyze-address-btn"
+              class="px-4 py-2 rounded-md bg-mantle-accent text-mantle-bg font-medium hover:bg-mantle-accentDark"
+            >Analyze address</button>
+          </div>
+          <p class="text-xs text-mantle-muted mt-2">
+            Reads verified source from Mantlescan. In demo mode this may be
+            offline — use samples or paste source instead.
+          </p>
+        </div>
+      </section>
+
+      <!-- Status -->
+      <div id="status" class="hidden bg-mantle-panel border border-mantle-line rounded-xl p-4 mb-6 text-sm"></div>
+
+      <!-- Report -->
+      <section id="report" class="hidden space-y-6"></section>
+
+      <!-- Footer -->
+      <footer class="mt-12 pt-8 border-t border-mantle-line text-xs text-mantle-muted text-center space-y-1">
+        <div>
+          MantleAudit is a defensive tool. Findings assist — they do not
+          replace professional review before mainnet deployment.
+        </div>
+        <div>
+          Built for The Turing Test Hackathon 2026, AI DevTools track. Source on GitHub.
+        </div>
+      </footer>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

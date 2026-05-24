@@ -1,0 +1,42 @@
+{
+  "summary": "`OracleNaive` exposes every oracle anti-pattern that has been at the root of major DeFi exploits: the deprecated `latestAnswer`, no staleness check on `latestRoundData`, a single-block AMM reserve ratio used as a price, weak block-variable randomness, and an unguarded swap with no slippage or deadline. On Mantle's cheap L2 these are especially dangerous — a flash-loan exploit costs cents in gas to attempt.",
+  "llm_used": true,
+  "findings": [
+    {
+      "id": "SEC-011",
+      "llm_explanation": "`latestRoundData` returns `updatedAt` and `answeredInRound` precisely so consumers can detect a stale or frozen feed. Ignoring them means a degraded feed will silently feed yesterday's price into protocol logic until somebody notices.",
+      "llm_exploit_scenario": "A feed freezes during a fast move. Liquidations are computed against the stale price for hours, letting positions that should have been liquidated escape, or healthy positions get unfairly liquidated.",
+      "llm_fix_snippet": "function price() external view returns (int256) {\n    (uint80 roundId, int256 answer, , uint256 updatedAt, uint80 answeredInRound) = oracle.latestRoundData();\n    require(answer > 0, \"bad price\");\n    require(updatedAt > 0 && block.timestamp - updatedAt <= 1 hours, \"stale\");\n    require(answeredInRound >= roundId, \"stale round\");\n    return answer;\n}"
+    },
+    {
+      "id": "SEC-010",
+      "llm_explanation": "`latestAnswer` is the deprecated single-value Chainlink call. It returns no `updatedAt`, no `roundId`, no `answeredInRound` — there is literally no way to detect a stale feed from this entrypoint. Treat any consumer of `latestAnswer` as broken-by-default.",
+      "llm_exploit_scenario": "Any of the staleness scenarios above, plus: deprecated feed eventually returns stuck values and the contract has no signal to refuse them.",
+      "llm_fix_snippet": "// Replace every latestAnswer() with the validated latestRoundData() pattern above."
+    },
+    {
+      "id": "SEC-012",
+      "llm_explanation": "`spotPrice` reads the current AMM reserves and returns the ratio. Reserves can be moved within a single transaction via a flash loan — the attacker manipulates the ratio, calls any code that uses `spotPrice`, then restores the reserves in the same tx.",
+      "llm_exploit_scenario": "Attacker takes a $10M flash loan, dumps it into the pool, shifts the reserve ratio 30%, calls a lending market that uses `spotPrice` to collateral-value a position, withdraws the over-credited loan, repays the flash loan.",
+      "llm_fix_snippet": "// Replace spot ratio with a TWAP or a Chainlink/Pyth feed.\nfunction spotPrice() external view returns (uint256) {\n    return uint256(oracle.latestRoundData().answer); // Chainlink TWAP-equivalent feed\n}"
+    },
+    {
+      "id": "SEC-004",
+      "llm_explanation": "`blockhash(block.number - 1)` is the previous block's hash. The sequencer that produced that hash sees the call ordering in the next block and can re-order or insert their own call to win.",
+      "llm_exploit_scenario": "Sequencer or a fast bot calls `pickWinner` from a wrapper that only forwards if `blockhash % players.length` resolves to their own address; otherwise reverts and pays only the small base fee.",
+      "llm_fix_snippet": "// Use Chainlink VRF or a commit-reveal scheme with a withdrawal delay."
+    },
+    {
+      "id": "SEC-013",
+      "llm_explanation": "`swap(amountIn)` has no `minAmountOut` and no deadline. The caller has no way to cap their slippage and the trade can settle at any price the chain happens to land at.",
+      "llm_exploit_scenario": "Sandwich attack: bot front-runs `swap` to move the price, lets the victim execute at the worse price, then back-runs to capture the difference. On Mantle's cheap gas this costs the attacker almost nothing to attempt.",
+      "llm_fix_snippet": "function swap(uint256 amountIn, uint256 minAmountOut, uint256 deadline) external returns (uint256 amountOut) {\n    require(block.timestamp <= deadline, \"expired\");\n    uint256 price = uint256(oracle.latestAnswer());\n    amountOut = (amountIn * price) / 1e18;\n    require(amountOut >= minAmountOut, \"slippage\");\n}"
+    },
+    {
+      "id": "MNT-004",
+      "llm_explanation": "Not a security bug — a Mantle-ecosystem note. An oracle/swap router on Mantle should at minimum recognize the canonical assets (MNT/WMNT, mETH, USDY) and use Mantle-native price feeds where they exist.",
+      "llm_exploit_scenario": "N/A",
+      "llm_fix_snippet": "// Document and configure feeds for: WMNT/USD, mETH/ETH, USDY/USD. Use Pyth or Chainlink on Mantle as the source."
+    }
+  ]
+}
